@@ -209,8 +209,12 @@ async def upsert_user_profile(
         await db.execute(sql, (chat_id, user_id, normalized, updated_at))
         await db.commit()
 
+def _normalize_username(username: str) -> str:
+    return username.lower().strip().lstrip("@").rstrip(".,:;!?)]}>\"'")
+
+
 async def get_user_id_by_username(db_path: str, chat_id: int, username: str) -> int | None:
-    normalized = username.lower().strip().lstrip("@").rstrip(".,:;!?)]}>\"'")
+    normalized = _normalize_username(username)
     sql = """
     SELECT user_id
     FROM user_profiles
@@ -220,6 +224,23 @@ async def get_user_id_by_username(db_path: str, chat_id: int, username: str) -> 
     """
     async with aiosqlite.connect(db_path) as db:
         cursor = await db.execute(sql, (chat_id, normalized))
+        row = await cursor.fetchone()
+    if not row:
+        return None
+    return int(row[0])
+
+
+async def get_user_id_by_username_global(db_path: str, username: str) -> int | None:
+    normalized = _normalize_username(username)
+    sql = """
+    SELECT user_id
+    FROM user_profiles
+    WHERE username = ?
+    ORDER BY updated_at DESC
+    LIMIT 1;
+    """
+    async with aiosqlite.connect(db_path) as db:
+        cursor = await db.execute(sql, (normalized,))
         row = await cursor.fetchone()
     if not row:
         return None

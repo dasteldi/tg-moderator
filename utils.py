@@ -96,83 +96,186 @@ async def user_name(bot, chat_id: int, user_id: int) -> str:
         return f"@{username}"
     return f"id:{user_id}"
 
-async def remember_user_from_message(message: Message) -> None:
-    if message.chat.type not in GROUP_CHAT_TYPES:
-        return
-    if not message.from_user:
+async def cache_user(chat_id: int, user) -> None:
+    user_id = getattr(user, "id", None)
+    if not user_id:
         return
     await db.upsert_user_profile(
         settings.db_path,
-        chat_id=message.chat.id,
-        user_id=message.from_user.id,
-        username=message.from_user.username,
+        chat_id=chat_id,
+        user_id=int(user_id),
+        username=getattr(user, "username", None),
         updated_at=now_ts(),
     )
 
+
+def _message_entities(message: Message) -> list:
+    entities: list = []
+    if message.entities:
+        entities.extend(message.entities)
+    if message.caption_entities:
+        entities.extend(message.caption_entities)
+    return entities
+
+
+def _entity_text(message: Message, entity) -> str:
+    text = message.text or message.caption or ""
+    if hasattr(entity, "extract_from"):
+        return entity.extract_from(text)
+    return text[entity.offset : entity.offset + entity.length]
+
+
+def _collect_mentions(message: Message, args: str) -> list[str]:
+    source_text = (message.text or message.caption or "").strip()
+    args_text = args.strip() if args else ""
+    if not args_text and " " in source_text:
+        args_text = source_text.split(maxsplit=1)[1].strip()
+
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw: str) -> None:
+        token = normalize_mention(raw.strip())
+        if not token.startswith("@") or len(token) < 2:
+            return
+        if token in seen:
+            return
+        seen.add(token)
+        found.append(token)
+
+    if source_text:
+        for entity in _message_entities(message):
+            if entity.type == MessageEntityType.MENTION:
+                add(_entity_text(message, entity))
+
+    for part in args_text.split():
+        if part.startswith("@"):
+            add(part)
+
+    for raw in re.findall(r"@[A-Za-z0-9_]{4,32}", source_text):
+        add(raw)
+    for raw in re.findall(r"@[A-Za-z0-9_]{4,32}", args_text):
+        add(raw)
+
+    return found
+
+
+async def _warm_chat_usernames(bot, chat_id: int) -> None:
+    if chat_id >= 0:
+        return
+    try:
+        members = await bot.get_chat_administrators(chat_id)
+    except Exception:
+        return
+    ts = now_ts()
+    for member in members:
+        user = member.user
+        await db.upsert_user_profile(
+            settings.db_path,
+            chat_id=chat_id,
+            user_id=user.id,
+            username=user.username,
+            updated_at=ts,
+        )
+
+
+async def _refresh_member(bot, chat_id: int, user_id: int) -> None:
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+    except Exception:
+        return
+    await cache_user(chat_id, member.user)
+
+
+async def _resolve_username(bot, chat_id: int, mention: str) -> int | None:
+    token = normalize_mention(mention)
+    username = token.lstrip("@")
+    if not username:
+        return None
+
+    cached = await db.get_user_id_by_username(settings.db_path, chat_id, token)
+    if cached is not None:
+        if chat_id < 0:
+            await _refresh_member(bot, chat_id, cached)
+        return cached
+
+    cached_global = await db.get_user_id_by_username_global(settings.db_path, token)
+    if cached_global is not None:
+        await db.upsert_user_profile(
+            settings.db_path,
+            chat_id=chat_id,
+            user_id=cached_global,
+            username=username,
+            updated_at=now_ts(),
+        )
+        if chat_id < 0:
+            await _refresh_member(bot, chat_id, cached_global)
+        return cached_global
+
+    for query in (f"@{username}", username):
+        try:
+            tg_chat = await bot.get_chat(query)
+            user_id = int(tg_chat.id)
+            if user_id <= 0:
+                continue
+            await cache_user(chat_id, tg_chat)
+            return user_id
+        except Exception:
+            continue
+
+    return None
+
+
+async def remember_user_from_message(message: Message) -> None:
+    if message.chat.type not in GROUP_CHAT_TYPES:
+        return
+    if message.from_user:
+        await cache_user(message.chat.id, message.from_user)
+    for entity in _message_entities(message):
+        if entity.type == MessageEntityType.TEXT_MENTION and entity.user:
+            await cache_user(message.chat.id, entity.user)
+
+
 async def resolve_target_user_id(message: Message, bot, args: str) -> tuple[int | None, bool]:
     if message.reply_to_message and message.reply_to_message.from_user:
-        return message.reply_to_message.from_user.id, True
+        user = message.reply_to_message.from_user
+        await cache_user(message.chat.id, user)
+        return user.id, True
 
-    source_text = (message.text or "").strip()
-    args_text = args.strip() if args else source_text.split(maxsplit=1)[1].strip() if " " in source_text else ""
-
-    if message.entities and message.text:
-        for entity in message.entities:
+    source_text = message.text or message.caption or ""
+    if source_text:
+        for entity in _message_entities(message):
             if entity.type == MessageEntityType.TEXT_MENTION and entity.user:
-                await db.upsert_user_profile(
-                    settings.db_path,
-                    chat_id=message.chat.id,
-                    user_id=entity.user.id,
-                    username=entity.user.username,
-                    updated_at=now_ts(),
-                )
+                await cache_user(message.chat.id, entity.user)
                 return entity.user.id, False
             if entity.type == MessageEntityType.TEXT_LINK and entity.url:
                 parsed = urlparse(entity.url)
                 if parsed.scheme == "tg" and parsed.netloc == "user":
                     user_id_raw = parse_qs(parsed.query).get("id", [None])[0]
                     if user_id_raw and str(user_id_raw).isdigit():
-                        return int(user_id_raw), False
+                        user_id = int(user_id_raw)
+                        if message.chat.type in GROUP_CHAT_TYPES:
+                            await _refresh_member(bot, message.chat.id, user_id)
+                        return user_id, False
 
-    parts = args_text.split()
-    if not parts:
-        return None, False
-
-    mention_candidates: list[str] = []
-    if message.entities and message.text:
-        for entity in message.entities:
-            if entity.type == MessageEntityType.MENTION:
-                raw_value = message.text[entity.offset : entity.offset + entity.length]
-                value = normalize_mention(raw_value.strip())
-                if value.startswith("@"):
-                    mention_candidates.append(value)
-
-    mention_candidates.extend(normalize_mention(part) for part in parts if part.startswith("@"))
-    mention_candidates.extend(normalize_mention(m) for m in re.findall(r"@[A-Za-z0-9_]{3,}", source_text))
-    mention_candidates.extend(normalize_mention(m) for m in re.findall(r"@[A-Za-z0-9_]{3,}", args_text))
-
-    id_candidates = [part for part in parts if part.isdigit() and len(part) >= 5]
-
-    for token in mention_candidates:
-        user_id = await db.get_user_id_by_username(settings.db_path, message.chat.id, token)
+    mentions = _collect_mentions(message, args)
+    warmed = False
+    for token in mentions:
+        user_id = await _resolve_username(bot, message.chat.id, token)
         if user_id is not None:
             return user_id, False
-        try:
-            user_chat = await bot.get_chat(token)
-            if user_chat.id:
-                resolved_user_id = int(user_chat.id)
-                await db.upsert_user_profile(
-                    settings.db_path,
-                    chat_id=message.chat.id,
-                    user_id=resolved_user_id,
-                    username=token.lstrip("@"),
-                    updated_at=now_ts(),
-                )
-                return resolved_user_id, False
-        except Exception:
-            continue
+        if not warmed and message.chat.type in GROUP_CHAT_TYPES:
+            await _warm_chat_usernames(bot, message.chat.id)
+            warmed = True
+            user_id = await _resolve_username(bot, message.chat.id, token)
+            if user_id is not None:
+                return user_id, False
 
-    if id_candidates:
-        return int(id_candidates[0]), False
+    args_text = (args or "").strip()
+    if not args_text and " " in source_text.strip():
+        args_text = source_text.strip().split(maxsplit=1)[1].strip()
+    for part in args_text.split():
+        if part.isdigit() and len(part) >= 5:
+            return int(part), False
 
     return None, False

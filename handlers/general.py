@@ -1,9 +1,9 @@
-from aiogram import Dispatcher, types
+from aiogram import Dispatcher, F, types
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import ChatMemberUpdated, Message
 
-import db
-from utils import safe_text, as_code, start_keyboard, remember_user_from_message
+from moderation import GROUP_CHAT_TYPES
+from utils import safe_text, as_code, start_keyboard, remember_user_from_message, cache_user
 
 def setup(dp: Dispatcher) -> None:
     @dp.message(Command("start"))
@@ -67,6 +67,19 @@ def setup(dp: Dispatcher) -> None:
                 f"🆔 <b>Ваш ID:</b> {as_code(message.from_user.id)}",
                 parse_mode="HTML",
             )
+
+    @dp.message(F.new_chat_members)
+    async def on_new_member(message: Message) -> None:
+        if not message.new_chat_members:
+            return
+        for user in message.new_chat_members:
+            await cache_user(message.chat.id, user)
+
+    @dp.chat_member()
+    async def on_chat_member(event: ChatMemberUpdated) -> None:
+        if event.chat.type not in GROUP_CHAT_TYPES:
+            return
+        await cache_user(event.chat.id, event.new_chat_member.user)
 
     @dp.message()
     async def cache_profiles(message: Message) -> None:
