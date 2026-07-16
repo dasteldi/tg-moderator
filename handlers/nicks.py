@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
@@ -7,7 +5,7 @@ from aiogram.types import Message
 from config import settings
 from moderation import ensure_level_action
 import db
-from utils import as_code, now_ts, resolve_target_user_id, safe_text, display_name_for_user_with_bot
+from utils import as_code, now_ts, resolve_target_user_id, safe_text
 
 def setup(dp: Dispatcher) -> None:
     @dp.message(Command("snick"))

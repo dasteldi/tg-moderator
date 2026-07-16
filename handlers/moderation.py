@@ -1,16 +1,12 @@
-from __future__ import annotations
-
 from datetime import datetime, timedelta, timezone
 
-from aiogram import Bot, Dispatcher, F, types
-from aiogram.enums import ChatMemberStatus
+from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
 from config import settings
 from moderation import (
-    GROUP_CHAT_TYPES,
     ensure_bot_can_ban,
     ensure_bot_can_restrict,
     ensure_level_action,
@@ -23,7 +19,7 @@ import db
 from utils import (
     actor_id_or_zero,
     as_code,
-    display_name_for_user_with_bot,
+    user_name,
     format_log_dt,
     now_ts,
     parse_duration_to_seconds,
@@ -62,7 +58,7 @@ def setup(dp: Dispatcher) -> None:
             details=reason,
             created_at=now_ts(),
         )
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"🔨 <b>Пользователь забанен</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})\n"
@@ -95,7 +91,7 @@ def setup(dp: Dispatcher) -> None:
             details=None,
             created_at=now_ts(),
         )
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"✅ <b>Пользователь разбанен</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})",
@@ -132,7 +128,7 @@ def setup(dp: Dispatcher) -> None:
             details=reason,
             created_at=now_ts(),
         )
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"👢 <b>Пользователь кикнут</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})\n"
@@ -203,7 +199,7 @@ def setup(dp: Dispatcher) -> None:
             details=f"{duration_human}; {reason or 'без причины'}",
             created_at=now_ts(),
         )
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"🔇 <b>Пользователь замучен</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})\n"
@@ -242,7 +238,7 @@ def setup(dp: Dispatcher) -> None:
             details=None,
             created_at=now_ts(),
         )
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"🔊 <b>Мут снят</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})",
@@ -277,7 +273,7 @@ def setup(dp: Dispatcher) -> None:
             created_at=now_ts(),
         )
         total_warns = await db.count_warns(settings.db_path, message.chat.id, target_id)
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"⚠️ <b>Выдано предупреждение</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})\n"
@@ -296,7 +292,7 @@ def setup(dp: Dispatcher) -> None:
             await message.answer("⚠️ Не удалось определить пользователя.", parse_mode="HTML")
             return
         total_warns = await db.count_warns(settings.db_path, message.chat.id, target_id)
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         await message.answer(
             f"📌 <b>Статистика предупреждений</b>\n"
             f"👤 Пользователь: <b>{safe_text(target_name)}</b> ({as_code(target_id)})\n"
@@ -333,7 +329,7 @@ def setup(dp: Dispatcher) -> None:
         else:
             await message.answer("⚠️ Тип логов должен быть 1 или 2.", parse_mode="HTML")
             return
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         if not rows:
             await message.answer(
                 f"{title}\n"
@@ -348,8 +344,8 @@ def setup(dp: Dispatcher) -> None:
             "",
         ]
         for idx, (_, actor_id, row_target_id, action, details, created_at) in enumerate(rows, start=1):
-            actor_name = await display_name_for_user_with_bot(bot, message.chat.id, actor_id)
-            row_target_name = await display_name_for_user_with_bot(bot, message.chat.id, row_target_id)
+            actor_name = await user_name(bot, message.chat.id, actor_id)
+            row_target_name = await user_name(bot, message.chat.id, row_target_id)
             lines.append(
                 f"{idx}. <b>{safe_text(action)}</b> | "
                 f"админ: <b>{safe_text(actor_name)}</b> ({as_code(actor_id)}) -> "

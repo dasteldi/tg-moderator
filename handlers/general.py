@@ -1,10 +1,7 @@
-from __future__ import annotations
-
-from aiogram import Dispatcher, F, types
+from aiogram import Dispatcher, types
 from aiogram.filters import Command
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import Message
 
-from config import settings
 import db
 from utils import safe_text, as_code, start_keyboard, remember_user_from_message
 
@@ -13,9 +10,8 @@ def setup(dp: Dispatcher) -> None:
     async def cmd_start(message: Message, bot: types.Bot) -> None:
         me = await bot.get_me()
         await message.answer(
-            "✨ <b>Привет! Я Moderator Bot</b>\n\n"
-            "Помогу держать порядок в вашем чате.\nИспользуйте /help для помощи по командам.\n\n"
-            "Нажмите кнопку ниже, чтобы добавить меня в чат 👇",
+            "✨ <b>Добро пожаловать!</b>\nПомогу защитить ваш чат.\n\n"
+            "Добавить в чат:",
             parse_mode="HTML",
             reply_markup=start_keyboard(me.username or "BotFather"),
         )
@@ -51,6 +47,8 @@ def setup(dp: Dispatcher) -> None:
             "<b>Экономика:</b>\n"
             "• <code>/stats [цель]</code>\n"
             "• <code>/bonus</code>\n"
+            "• <code>/pay [цель] [сумма]</code>\n"
+            "• <code>/top</code>\n"
             "• <code>/duel [цель] [ставка]</code>",
             parse_mode="HTML",
         )

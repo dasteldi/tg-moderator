@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from aiogram import Bot
 from aiogram.enums import ChatMemberStatus
 from aiogram.types import ChatPermissions, Message
@@ -68,7 +66,7 @@ async def ensure_bot_can_restrict(message: Message, bot: Bot) -> bool:
     return await ensure_bot_permission(
         message,
         bot,
-        reason="У бота нет права 'Блокировать пользователей' (restrict members).",
+        reason="У бота нет права блокировать пользователей.",
     )
 
 
@@ -76,18 +74,8 @@ async def ensure_bot_can_ban(message: Message, bot: Bot) -> bool:
     return await ensure_bot_permission(
         message,
         bot,
-        reason="У бота нет права 'Блокировать пользователей' (ban/restrict).",
+        reason="У бота нет права блокировать пользователей.",
     )
-
-
-def parse_target_token(message: Message, args: str) -> tuple[str | None, bool]:
-    if message.reply_to_message and message.reply_to_message.from_user:
-        return None, True
-
-    parts = args.split()
-    if not parts:
-        return None, False
-    return parts[0], False
 
 
 def extract_reason_from_tokens(

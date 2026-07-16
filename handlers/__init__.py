@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from aiogram import Dispatcher
 
 from . import moderation, economy, levels, nicks, general

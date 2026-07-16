@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 import logging
 
@@ -23,7 +21,7 @@ async def auto_unmute_worker(bot: Bot) -> None:
                     )
                     await db.delete_mute(settings.db_path, chat_id, user_id)
                 except Exception:
-                    logging.exception("Failed to auto-unmute user %s in chat %s", user_id, chat_id)
+                    logging.exception("auto-unmute %s in %s", user_id, chat_id)
         except Exception:
-            logging.exception("Auto-unmute worker failure")
+            logging.exception("auto-unmute worker")
         await asyncio.sleep(settings.mute_check_interval)

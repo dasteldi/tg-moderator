@@ -1,11 +1,9 @@
-from __future__ import annotations
-
 import re
 from datetime import datetime
 from html import escape
 from urllib.parse import parse_qs, urlparse
 
-from aiogram.enums import MessageEntityType
+from aiogram.enums import ButtonStyle, MessageEntityType
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from config import settings
@@ -36,8 +34,9 @@ def start_keyboard(bot_username: str) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="➕ Добавить бота в чат",
+                    text="➕ Добавить в чат",
                     url=f"https://t.me/{bot_username}?startgroup=true",
+                    style=ButtonStyle.SUCCESS,
                 )
             ]
         ]
@@ -79,15 +78,9 @@ def parse_duration_to_seconds(duration_str: str) -> int:
             num = duration_str[:-len(suffix)].strip()
             if num.isdigit():
                 return int(num) * multiplier
-    raise ValueError(f"Invalid duration format: {duration_str}")
+    raise ValueError(f"неверный формат времени: {duration_str}")
 
-async def display_name_for_user(chat_id: int, user_id: int) -> str:
-    custom_nick = await db.get_nick(settings.db_path, chat_id, user_id)
-    if custom_nick:
-        return custom_nick
-    return f"id:{user_id}"
-
-async def display_name_for_user_with_bot(bot, chat_id: int, user_id: int) -> str:
+async def user_name(bot, chat_id: int, user_id: int) -> str:
     custom_nick = await db.get_nick(settings.db_path, chat_id, user_id)
     if custom_nick:
         return custom_nick

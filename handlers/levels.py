@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from aiogram import Bot, Dispatcher
 from aiogram.enums import ChatMemberStatus
 from aiogram.filters import Command, CommandObject

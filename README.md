@@ -1,4 +1,4 @@
-# Telegram Moderator Bot
+# tg-moderator
 
 Telegram-бот для модерации групп на `aiogram` + `aiosqlite`.
 

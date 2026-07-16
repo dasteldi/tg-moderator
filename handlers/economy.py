@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -8,7 +6,7 @@ from config import settings
 import db
 from utils import (
     as_code,
-    display_name_for_user_with_bot,
+    user_name,
     now_ts,
     resolve_target_user_id,
     safe_text,
@@ -46,6 +44,80 @@ def setup(dp: Dispatcher) -> None:
             f"🪙 Монетки: <b>{coins}</b>",
             parse_mode="HTML",
         )
+
+    @dp.message(Command("pay"))
+    async def cmd_pay(message: Message, bot: Bot, command: CommandObject) -> None:
+        if message.chat.type not in ("group", "supergroup"):
+            await message.answer("ℹ️ Команда доступна только в группе.")
+            return
+        if not message.from_user:
+            return
+        args = (command.args or "").strip()
+        parts = args.split()
+        target_id, used_reply = await resolve_target_user_id(message, bot, args)
+        if target_id is None:
+            await message.answer(
+                "ℹ️ <b>Использование:</b>\n<code>/pay [цель] [сумма]</code>",
+                parse_mode="HTML",
+            )
+            return
+        if target_id == message.from_user.id:
+            await message.answer("😅 Нельзя переводить монетки самому себе.")
+            return
+        amount_index = 0 if used_reply else 1
+        if len(parts) <= amount_index or not parts[amount_index].isdigit():
+            await message.answer(
+                "⚠️ Укажите сумму.\nПример: <code>/pay @user 50</code>",
+                parse_mode="HTML",
+            )
+            return
+        amount = int(parts[amount_index])
+        if amount <= 0:
+            await message.answer("⚠️ Сумма должна быть больше нуля.")
+            return
+        chat_id = message.chat.id
+        sender_id = message.from_user.id
+        sender_balance = await db.get_coins(settings.db_path, chat_id, sender_id)
+        if sender_balance < amount:
+            await message.answer(
+                f"❌ Недостаточно монеток. Ваш баланс: <b>{sender_balance}</b> 🪙",
+                parse_mode="HTML",
+            )
+            return
+        ok, sender_new, target_new = await db.transfer_coins(
+            settings.db_path, chat_id, sender_id, target_id, amount
+        )
+        if not ok or target_new is None:
+            await message.answer("❌ Не удалось выполнить перевод.")
+            return
+        sender_name = await user_name(bot, chat_id, sender_id)
+        target_name = await user_name(bot, chat_id, target_id)
+        await message.answer(
+            f"💸 <b>Перевод выполнен</b>\n\n"
+            f"👤 <b>{safe_text(sender_name)}</b> → <b>{safe_text(target_name)}</b>\n"
+            f"🪙 Сумма: <b>{amount}</b>\n\n"
+            f"💰 Балансы:\n"
+            f"• {safe_text(sender_name)}: <b>{sender_new}</b> 🪙\n"
+            f"• {safe_text(target_name)}: <b>{target_new}</b> 🪙",
+            parse_mode="HTML",
+        )
+
+    @dp.message(Command("top"))
+    async def cmd_top(message: Message, bot: Bot) -> None:
+        if message.chat.type not in ("group", "supergroup"):
+            await message.answer("ℹ️ Команда доступна только в группе.")
+            return
+        rows = await db.get_top_coins(settings.db_path, message.chat.id, limit=10)
+        if not rows:
+            await message.answer("📭 Пока никто не заработал монетки.", parse_mode="HTML")
+            return
+        lines = ["🏆 <b>Топ-10 по монеткам</b>", ""]
+        medals = ("🥇", "🥈", "🥉")
+        for index, (user_id, balance) in enumerate(rows, start=1):
+            prefix = medals[index - 1] if index <= 3 else f"{index}."
+            name = await user_name(bot, message.chat.id, user_id)
+            lines.append(f"{prefix} <b>{safe_text(name)}</b> — <b>{balance}</b> 🪙")
+        await message.answer("\n".join(lines), parse_mode="HTML")
 
     @dp.message(Command("bonus"))
     async def cmd_bonus(message: Message, bot: Bot) -> None:
@@ -119,14 +191,14 @@ def setup(dp: Dispatcher) -> None:
             return
         target_balance = await db.get_coins(settings.db_path, message.chat.id, target_id)
         if target_balance < bet:
-            target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+            target_name = await user_name(bot, message.chat.id, target_id)
             await message.answer(
                 f"❌ У {safe_text(target_name)} недостаточно монеток для дуэли. Баланс: <b>{target_balance}</b> 🪙",
                 parse_mode="HTML",
             )
             return
-        sender_name = await display_name_for_user_with_bot(bot, message.chat.id, message.from_user.id)
-        target_name = await display_name_for_user_with_bot(bot, message.chat.id, target_id)
+        sender_name = await user_name(bot, message.chat.id, message.from_user.id)
+        target_name = await user_name(bot, message.chat.id, target_id)
         accept_button = InlineKeyboardButton(
             text="✅ Принять дуэль",
             callback_data=f"duel_accept:{message.from_user.id}:{target_id}:{bet}:{message.chat.id}",
@@ -172,8 +244,8 @@ def setup(dp: Dispatcher) -> None:
         if not ok:
             await query.answer("❌ Недостаточно монеток у инициатора дуэли!", show_alert=True)
             return
-        sender_name = await display_name_for_user_with_bot(bot, chat_id, sender_id)
-        target_name = await display_name_for_user_with_bot(bot, chat_id, target_id)
+        sender_name = await user_name(bot, chat_id, sender_id)
+        target_name = await user_name(bot, chat_id, target_id)
         await query.message.edit_text(
             f"⚔️ <b>Дуэль состоялась!</b>\n\n"
             f"👤 <b>{safe_text(sender_name)}</b> проиграл {bet} 🪙 → <b>{safe_text(target_name)}</b>\n\n"

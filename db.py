@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import aiosqlite
 
 CREATE_MUTES_TABLE_SQL = """
@@ -403,3 +401,17 @@ async def ensure_user_has_coins(db_path: str, chat_id: int, user_id: int) -> boo
         await add_coins(db_path, chat_id, user_id, 200)
         return True
     return False
+
+
+async def get_top_coins(db_path: str, chat_id: int, limit: int = 10) -> list[tuple[int, int]]:
+    sql = """
+    SELECT user_id, balance
+    FROM coins
+    WHERE chat_id = ?
+    ORDER BY balance DESC, user_id ASC
+    LIMIT ?;
+    """
+    async with aiosqlite.connect(db_path) as db:
+        cursor = await db.execute(sql, (chat_id, limit))
+        rows = await cursor.fetchall()
+    return [(int(row[0]), int(row[1])) for row in rows]
